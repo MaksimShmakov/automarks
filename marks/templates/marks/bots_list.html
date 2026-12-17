@@ -119,7 +119,7 @@
           <div class="col-12">
             <label class="form-label" for="{{ bot_form.name.id_for_label }}">{{ bot_form.name.label }}</label>
             {{ bot_form.name|add_class:"form-control" }}
-            <div class="form-text">Для MAX введите ник из публичной ссылки https://max.ru/ник, без адреса сайта. Можно вводить с @ или без. В API и ссылках будет использоваться ник без @.</div>
+            <div class="form-text">Для MAX введите ник из ссылки https://max.ru/ник, с @ или без. Ник может совпадать с Telegram. Для веток MAX используйте коды max01, max02 и далее.</div>
             {% for error in bot_form.name.errors %}
             <div class="invalid-feedback d-block">{{ error }}</div>
             {% endfor %}

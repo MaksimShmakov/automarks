@@ -534,26 +534,41 @@ def _build_branch_ab_payload(branch, assignment_key=""):
     }
 
 
+def _resolve_api_bot(name, platform, branch_code, number):
+    bots = Bot.objects.all()
+    if platform:
+        bots = bots.filter(platform=platform)
+    candidates = list(bots.filter(name=name))
+    if not candidates and name.startswith("@"):
+        candidates = list(bots.filter(name=name.lstrip("@")))
+    if len(candidates) <= 1:
+        return candidates[0] if candidates else None
+
+    # Look up the actual owner so that pre-existing MAX links with custom
+    # prefixes (including ell) remain valid when a Telegram bot is added.
+    if branch_code or number:
+        branches = Branch.objects.filter(bot__in=candidates)
+        if branch_code:
+            branches = branches.filter(code__iexact=branch_code)
+        else:
+            branches = branches.filter(tags__number=number, tags__url__isnull=False)
+        owners = set(branches.values_list("bot_id", flat=True))
+        if owners:
+            candidates = [bot for bot in candidates if bot.pk in owners]
+
+    # Keep the Telegram default for old requests without a platform selector.
+    return min(candidates, key=lambda bot: bot.platform_order)
+
+
 def bot_api(request, bot_name):
-    normalized_name = (bot_name or "").strip()
-    try:
-        bot = Bot.objects.get(name=normalized_name)
-    except Bot.DoesNotExist:
-        if normalized_name.startswith("@"):
-            try:
-                telegram_bot = Bot.objects.get(
-                    name=normalized_name.lstrip("@"),
-                    platform=Bot.Platform.TELEGRAM,
-                )
-            except Bot.DoesNotExist:
-                telegram_bot = None
-            if telegram_bot is not None:
-                return bot_api(request, normalized_name.lstrip("@"))
-            return JsonResponse({"error": "Bot not found"}, status=404)
+    branch_code = (request.GET.get("branch_code") or "").strip()
+    platform = (request.GET.get("platform") or "").strip().lower()
+    if platform and platform not in Bot.Platform.values:
+        return JsonResponse({"error": "Unknown platform"}, status=400)
+    bot = _resolve_api_bot(bot_name.strip(), platform, branch_code, request.GET.get("number"))
+    if bot is None:
         return JsonResponse({"error": "Бот не найден"}, status=404)
 
-
-    branch_code = (request.GET.get("branch_code") or "").strip()
     assignment_key = (request.GET.get("ab_key") or "").strip()
 
     filterable_fields = [
@@ -575,11 +590,13 @@ def bot_api(request, bot_name):
 
     data = {"bot": bot.name, "branches": []}
     filtered_tags = []
-    branches_qs = bot.branches.all().prefetch_related("tags")
+    branches_qs = bot.branches.all()
     if branch_code:
         branches_qs = branches_qs.filter(code__iexact=branch_code)
         if not branches_qs.exists():
             return JsonResponse({"error": "Branch not found"}, status=404)
+    if "number" in tag_filters:
+        branches_qs = branches_qs.filter(tags__number=tag_filters["number"])
 
     for branch in branches_qs:
         tags_qs = _active_tags_qs(branch.tags)

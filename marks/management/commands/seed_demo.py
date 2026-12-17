@@ -72,11 +72,11 @@ class Command(BaseCommand):
 
 
 
-        b1, _ = Bot.objects.get_or_create(name="python_course_bot", defaults={"product": p1})
+        b1, _ = Bot.objects.get_or_create(platform=Bot.Platform.TELEGRAM, name="python_course_bot", defaults={"product": p1})
         if b1.product is None:
             b1.product = p1
             b1.save()
-        b2, _ = Bot.objects.get_or_create(name="zozh_club_bot", defaults={"product": p2})
+        b2, _ = Bot.objects.get_or_create(platform=Bot.Platform.TELEGRAM, name="zozh_club_bot", defaults={"product": p2})
         if b2.product is None:
             b2.product = p2
             b2.save()

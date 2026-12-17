@@ -30,10 +30,20 @@
 
 ### Параметр пути
 - `bot_name` — API-идентификатор бота из `marks.models.Bot.name`
-- Для Telegram это username бота без `@`
+- Для Telegram и MAX это username бота без `@`
 - Для VK это числовой `group`
 
-Маршрут не менялся: для VK используется тот же эндпоинт, просто с другим типом идентификатора.
+### Одинаковые имена в Telegram и MAX
+
+Ботов с одним именем можно создать по одному на каждую платформу. Для новых веток MAX форма предлагает `max01`, `max02` и т. д. Существующие коды и ссылки сохраняются.
+
+API находит платформу по сохранённому номеру метки или коду ветки. Менять запросы по номеру не нужно.
+
+- `GET /api/bot/el_for_parents_bot/?number=max010001` вернёт метку MAX из ветки `max01`.
+- `GET /api/bot/el_for_parents_bot/?number=ell010001` вернёт метку Telegram, если она создана в ветке `ell01` Telegram.
+- `GET /api/bot/el_for_parents_bot/?branch_code=max01` вернёт ветку MAX.
+
+Если имя совпадает и в запросе нет номера или кода ветки, по умолчанию выбирается Telegram. Чтобы явно выбрать платформу для любого запроса, укажите `platform=max`, `platform=tg` или `platform=vk`. Например, `GET /api/bot/el_for_parents_bot/?platform=max` возвращает все ветки MAX. Неизвестная платформа даёт HTTP 400.
 
 ### Успешный ответ
 ```json
@@ -69,6 +79,7 @@
 ```
 
 ### Формат ссылок в тегах
+- MAX: `https://max.ru/<bot_name>?start=<tag_number>`
 - Telegram: `https://t.me/<bot_name>?start=<tag_number>`
 - VK: `https://vk.com/write-<group>?ref=<tag_number>&ref_source=<branch_number>`
 

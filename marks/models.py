@@ -38,13 +38,17 @@ class Bot(models.Model):
 
     product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name="bots")
     platform = models.CharField(max_length=10, choices=Platform.choices, default=Platform.TELEGRAM)
-    name = models.CharField(max_length=255, unique=True)
+    name = models.CharField(max_length=255, db_index=True)
     display_name = models.CharField(max_length=255, blank=True, default="")
     description = models.TextField(blank=True, default="")
     salebot_url = models.CharField(max_length=500, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     is_active = models.BooleanField(default=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["platform", "name"], name="unique_bot_platform_name"),
+        ]
 
     def __str__(self):
         return self.title
@@ -203,6 +207,15 @@ class Branch(models.Model):
     def suggest_next_code(cls, bot):
         if bot is None:
             return ""
+
+        if bot.platform == Bot.Platform.MAX:
+            # The public API identifies a bot by name, so avoid codes already in use
+            # by its Telegram namesake as well as this bot's legacy branches.
+            codes = cls.objects.filter(bot__name=bot.name).values_list("code", flat=True)
+            numbers = [
+                int(code[3:]) for code in codes if re.fullmatch(r"max[0-9]+", code, re.I)
+            ]
+            return f"max{max(numbers, default=0) + 1:02d}"
 
         grouped_codes = {}
         for code in cls.objects.filter(bot=bot).values_list("code", flat=True):

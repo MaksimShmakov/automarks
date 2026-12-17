@@ -139,6 +139,9 @@ class BotForm(forms.ModelForm):
                 raise forms.ValidationError("Введите ник из ссылки MAX без https://max.ru/: латиница, цифры, _ и дефис.")
         elif re.fullmatch(r"[A-Za-z0-9_]{5,32}", value) is None:
             raise forms.ValidationError("Username Telegram должен содержать 5-32 символа: буквы, цифры и _.")
+        platform = self.cleaned_data.get("platform")
+        if Bot.objects.filter(name=value, platform__in=[platform, Bot.Platform.VK]).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Бот с таким именем уже существует в этом мессенджере или ID занят группой VK.")
         return value
 
     def save(self, commit=True):
@@ -169,6 +172,8 @@ class VKBotForm(forms.ModelForm):
             raise forms.ValidationError("Укажите ID группы VK.")
         if re.fullmatch(r"\d{3,32}", value) is None:
             raise forms.ValidationError("ID группы VK должен состоять только из цифр.")
+        if Bot.objects.filter(name=value).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Этот ID уже занят.")
         return value
 
     def clean_display_name(self):
@@ -220,7 +225,8 @@ class BranchForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.fields["name"].widget.attrs.setdefault("placeholder", "Например, Welcome")
         self.fields["code"].required = False
-        self.fields["code"].widget.attrs.setdefault("placeholder", "Например, ell01")
+        example = "max01" if bot and bot.platform == Bot.Platform.MAX else "ell01"
+        self.fields["code"].widget.attrs.setdefault("placeholder", f"Например, {example}")
         suggested_code = Branch.suggest_next_code(bot)
         if suggested_code:
             self.fields["code"].help_text = f"Следующий код подставлен автоматически: {suggested_code}"
@@ -233,13 +239,15 @@ class BranchForm(forms.ModelForm):
 
     def clean_code(self):
         value = " ".join((self.cleaned_data.get("code") or "").strip().split())
-        if value:
-            return value
-
-        suggested_code = Branch.suggest_next_code(self.bot)
-        if suggested_code and not getattr(self.instance, "pk", None):
-            return suggested_code
-        raise forms.ValidationError("Укажите код ветки.")
+        if not value and not self.instance.pk:
+            value = Branch.suggest_next_code(self.bot)
+        if not value:
+            raise forms.ValidationError("Укажите код ветки.")
+        if self.bot and Branch.objects.filter(
+            bot__name=self.bot.name, code__iexact=value,
+        ).exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("Для этого имени бота код уже занят. Выберите другой код ветки.")
+        return value
 
 
 class TagForm(forms.ModelForm):

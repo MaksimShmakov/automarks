@@ -935,16 +935,65 @@ class MaxBotTests(TaskBoardBaseTestCase):
         self.assertContains(response, 'name="tg-platform"')
         self.assertContains(response, 'name="vk-name"')
 
-    def test_name_remains_unique_across_platforms_after_normalization(self):
+    def test_shared_username_resolves_max_and_telegram_by_number(self):
+        name = "el_for_parents_bot"
+        telegram = Bot.objects.create(name=name)
+        Branch.objects.create(bot=telegram, name="Telegram", code="ell01")
+        response = self.client.post(
+            reverse("bots_list"), {"tg-platform": "max", "tg-name": f"@{name}"},
+        )
+        self.assertRedirects(response, reverse("bots_list"))
+        max_bot = Bot.objects.get(platform=Bot.Platform.MAX, name=name)
+        create = reverse("branches_list", args=[max_bot.pk])
+        self.assertEqual(self.client.get(create).context["form"].initial["code"], "max01")
+        self.assertRedirects(self.client.post(create, {"name": "MAX", "code": ""}), create)
+        branch = max_bot.branches.get()
+        self.assertEqual(branch.tags.get().number, "max010001")
+        self.assertEqual(Tag.objects.create(branch=branch).number, "max010002")
+        self.assertEqual(Branch.suggest_next_code(max_bot), "max02")
+        self.assertIn("code", self.client.post(create, {"name": "Дубль", "code": "ell01"}).context["form"].errors)
+
+        self.client.logout()
+        path = f"/api/bot/{name}/"
+        for number, host in [("ell010001", "telegram.me"), ("max010001", "max.ru")]:
+            with self.subTest(number=number):
+                result = self.client.get(path, {"number": number}).json()
+                self.assertEqual(result["url"], f"https://{host}/{name}?start={number}")
+                self.assertEqual(result["ab_key"], 1)
+        self.assertEqual(self.client.get(path).json()["branches"][0]["code"], "ell01")
+        self.assertEqual(self.client.get(path, {"platform": "max"}).json()["branches"][0]["code"], "max01")
+        self.assertEqual(self.client.get(path, {"branch_code": "MAX01"}).json()["branches"][0]["code"], "max01")
+        self.assertEqual(self.client.get(path, {"number": "max010001", "platform": "tg"}).json(), [])
+        self.assertEqual(self.client.get(path, {"number": "max019999"}).json(), [])
+        self.assertEqual(self.client.get(path, {"branch_code": "max01", "number": "ell010001"}).json(), [])
+        self.assertEqual(self.client.get(path, {"platform": "bad"}).status_code, 400)
+
+    def test_legacy_max_branch_keeps_its_url_when_telegram_namesake_exists(self):
+        bot = Bot.objects.create(platform=Bot.Platform.MAX, name=self.bot.name)
+        legacy = Branch.objects.create(bot=bot, name="Старая", code="ell07").tags.get()
+        self.assertEqual(Branch.suggest_next_code(bot), "max01")
+        result = self.client.get(f"/api/bot/{bot.name}/", {"number": legacy.number}).json()
+        self.assertEqual(result["url"], f"https://max.ru/{bot.name}?start=ell070001")
+
+    def test_name_remains_unique_within_each_platform_after_normalization(self):
+        Bot.objects.create(platform=Bot.Platform.MAX, name=self.bot.name)
+        for platform in ("max", "tg"):
+            with self.subTest(platform=platform):
+                response = self.client.post(
+                    reverse("bots_list"), {"tg-platform": platform, "tg-name": "@test_bot_name"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("name", response.context["bot_form"].errors)
+        self.assertEqual(Bot.objects.filter(name="test_bot_name").count(), 2)
+
+    def test_vk_group_id_cannot_be_reused_as_max_username(self):
+        Bot.objects.create(platform=Bot.Platform.VK, name="203482421")
         response = self.client.post(
             reverse("bots_list"),
-            {"tg-platform": "max", "tg-name": "@test_bot_name"},
+            {"tg-platform": "max", "tg-name": "203482421"},
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn("name", response.context["bot_form"].errors)
-        self.assertEqual(Bot.objects.filter(name="test_bot_name").count(), 1)
-        self.bot.refresh_from_db()
-        self.assertEqual(self.bot.platform, Bot.Platform.TELEGRAM)
 
     def test_max_nickname_cannot_inject_url_components(self):
         for name in ("", "@", "https://max.ru/school_demo_bot", "bot?start=other", "bot/path", "bot#fragment", "bot name"):
